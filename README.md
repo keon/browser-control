@@ -225,6 +225,25 @@ Built-in presets, each reading its own key:
 
 > **Any other provider works without a code change.** Override `BROWSER_CONTROL_CLOUD_API`, `BROWSER_CONTROL_CLOUD_API_KEY`, `BROWSER_CONTROL_CLOUD_AUTH_HEADER`, and the optional `BROWSER_CONTROL_CLOUD_{CREATE,LIST,STOP}_PATH` / `_STOP_METHOD` / `_CDP_FIELD`. `browser-control` only needs the response field that carries the CDP URL.
 
+If a provider lets you create the browser separately and issue a complete browser-level WebSocket URL, set `BROWSER_CONTROL_CDP_WS` directly. This also supports authenticated endpoints with provider-specific paths and query strings:
+
+```bash
+# One verified example: Cloudbrowser
+# https://cloudbrowser.tv/docs/connections
+BROWSER_ID="$(cloudbrowser create --name browser-control --wait --output json | jq -r .browserId)"
+export BROWSER_CONTROL_CDP_WS="$(
+  cloudbrowser links create "$BROWSER_ID" \
+    --audience cdp --permission control --output url
+)"
+
+browser-control init
+browser-control open https://example.com
+browser-control snapshot
+browser-control eval 'document.title'
+```
+
+`browser-control stop` disconnects the CLI from an externally managed browser; lifecycle management remains with the provider.
+
 Local Chrome profiles can be reused or synced into a remote cloud profile:
 
 ```bash
