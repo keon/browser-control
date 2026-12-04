@@ -160,7 +160,7 @@ pub async fn doctor() -> Result<()> {
     match crate::cdp::ws_url().await {
         Ok(ws) => {
             row("cdp endpoint", true, &redact_cdp_endpoint(&ws));
-            match crate::cdp::Cdp::connect().await {
+            match crate::cdp::Cdp::connect_to(&ws).await {
                 Ok(mut c) => match c
                     .call("Browser.getVersion", serde_json::json!({}), false)
                     .await

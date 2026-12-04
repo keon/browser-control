@@ -1,6 +1,6 @@
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 use futures_util::{SinkExt, StreamExt};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     fs,
     path::Path,
@@ -35,7 +35,11 @@ pub struct Cdp {
 impl Cdp {
     pub async fn connect() -> Result<Self> {
         let ws_url = ws_url().await?;
-        let (ws, _) = tokio::time::timeout(cdp_timeout(), connect_async(&ws_url))
+        Self::connect_to(&ws_url).await
+    }
+
+    pub async fn connect_to(ws_url: &str) -> Result<Self> {
+        let (ws, _) = tokio::time::timeout(cdp_timeout(), connect_async(ws_url))
             .await
             .context("cdp connect timeout")?
             .with_context(|| format!("connect {ws_url}"))?;
@@ -546,5 +550,18 @@ mod tests {
         assert!(is_internal_url("chrome-extension://abc/page.html"));
         assert!(!is_internal_url("https://example.com"));
         assert!(!is_internal_url("about:blank"));
+    }
+
+    #[tokio::test]
+    async fn connect_to_uses_the_exact_resolved_endpoint() {
+        let endpoint = "ws://127.0.0.1:1/connect/secret?token=value";
+        let error = match Cdp::connect_to(endpoint).await {
+            Ok(_) => panic!("unexpected connection to an unused port"),
+            Err(error) => error.to_string(),
+        };
+        assert!(
+            error.contains(endpoint),
+            "error lost the supplied endpoint: {error}"
+        );
     }
 }
