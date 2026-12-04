@@ -236,13 +236,18 @@ export BROWSER_CONTROL_CDP_WS="$(
     --audience cdp --permission control --output url
 )"
 
+browser-control stop   # stop the old workspace daemon before switching endpoints
 browser-control init
 browser-control open https://example.com
 browser-control snapshot
 browser-control eval 'document.title'
 ```
 
-`browser-control stop` disconnects the CLI from an externally managed browser; lifecycle management remains with the provider.
+`browser-control stop` always stops the workspace daemon. It also stops a locally
+launched Chrome recorded by that workspace, even when `BROWSER_CONTROL_CDP_WS`
+points to an external browser. Run one workspace per browser endpoint, or stop
+the recorded local browser before changing endpoints. Lifecycle management for
+an external browser remains with the provider.
 
 Local Chrome profiles can be reused or synced into a remote cloud profile:
 

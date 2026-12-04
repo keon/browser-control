@@ -1,4 +1,4 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use std::{
     fs,
     path::Path,
@@ -159,7 +159,7 @@ pub async fn doctor() -> Result<()> {
     let mut healthy = true;
     match crate::cdp::ws_url().await {
         Ok(ws) => {
-            row("cdp endpoint", true, &ws);
+            row("cdp endpoint", true, &redact_cdp_endpoint(&ws));
             match crate::cdp::Cdp::connect().await {
                 Ok(mut c) => match c
                     .call("Browser.getVersion", serde_json::json!({}), false)
@@ -173,13 +173,21 @@ pub async fn doctor() -> Result<()> {
                 },
                 Err(e) => {
                     healthy = false;
-                    row("cdp connect", false, &e.to_string())
+                    row(
+                        "cdp connect",
+                        false,
+                        &redact_cdp_endpoint_from_error(&e.to_string(), &ws),
+                    )
                 }
             }
         }
         Err(e) => {
             healthy = false;
-            row("cdp endpoint", false, &e.to_string())
+            row(
+                "cdp endpoint",
+                false,
+                &redact_cdp_endpoint_from_error(&e.to_string(), ""),
+            )
         }
     }
     match fs::read_to_string(".browser-control/chrome.pid")
@@ -215,4 +223,58 @@ pub async fn doctor() -> Result<()> {
         bail!("doctor: cdp unhealthy")
     }
     Ok(())
+}
+
+fn redact_cdp_endpoint(raw: &str) -> String {
+    let Ok(parsed) = reqwest::Url::parse(raw) else {
+        return "<unparseable CDP endpoint>".to_string();
+    };
+    let Some(raw_host) = parsed.host_str() else {
+        return "<invalid CDP endpoint>".to_string();
+    };
+    let host = if raw_host.contains(':') {
+        format!("[{}]", raw_host.trim_matches(['[', ']']))
+    } else {
+        raw_host.to_string()
+    };
+    match parsed.port() {
+        Some(port) => format!("{}://{host}:{port}", parsed.scheme()),
+        None => format!("{}://{host}", parsed.scheme()),
+    }
+}
+
+fn redact_cdp_endpoint_from_error(message: &str, endpoint: &str) -> String {
+    if endpoint.is_empty() {
+        return message.to_string();
+    }
+    message.replace(endpoint, &redact_cdp_endpoint(endpoint))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{redact_cdp_endpoint, redact_cdp_endpoint_from_error};
+
+    #[test]
+    fn redact_cdp_endpoint_keeps_only_scheme_host_and_port() {
+        assert_eq!(
+            redact_cdp_endpoint(
+                "wss://user:password@browser.example.test:443/connect/secret?token=value#fragment"
+            ),
+            "wss://browser.example.test"
+        );
+        assert_eq!(
+            redact_cdp_endpoint("ws://[::1]:9222/devtools/browser/secret?token=value"),
+            "ws://[::1]:9222"
+        );
+    }
+
+    #[test]
+    fn redact_cdp_endpoint_from_error_hides_query_and_path() {
+        let endpoint = "wss://browser.example.test/connect/secret?token=value";
+        let error = format!("could not dial {endpoint}: connection refused");
+        assert_eq!(
+            redact_cdp_endpoint_from_error(&error, endpoint),
+            "could not dial wss://browser.example.test: connection refused"
+        );
+    }
 }
