@@ -159,7 +159,7 @@ pub async fn doctor() -> Result<()> {
     let mut healthy = true;
     match crate::cdp::ws_url().await {
         Ok(ws) => {
-            row("cdp endpoint", true, &redact_cdp_endpoint(&ws));
+            row("cdp endpoint", true, &crate::cdp::redact_ws_url(&ws));
             match crate::cdp::Cdp::connect_to(&ws).await {
                 Ok(mut c) => match c
                     .call("Browser.getVersion", serde_json::json!({}), false)
@@ -225,45 +225,28 @@ pub async fn doctor() -> Result<()> {
     Ok(())
 }
 
-fn redact_cdp_endpoint(raw: &str) -> String {
-    let Ok(parsed) = reqwest::Url::parse(raw) else {
-        return "<unparseable CDP endpoint>".to_string();
-    };
-    let Some(raw_host) = parsed.host_str() else {
-        return "<invalid CDP endpoint>".to_string();
-    };
-    let host = if raw_host.contains(':') {
-        format!("[{}]", raw_host.trim_matches(['[', ']']))
-    } else {
-        raw_host.to_string()
-    };
-    match parsed.port() {
-        Some(port) => format!("{}://{host}:{port}", parsed.scheme()),
-        None => format!("{}://{host}", parsed.scheme()),
-    }
-}
-
 fn redact_cdp_endpoint_from_error(message: &str, endpoint: &str) -> String {
     if endpoint.is_empty() {
         return message.to_string();
     }
-    message.replace(endpoint, &redact_cdp_endpoint(endpoint))
+    message.replace(endpoint, &crate::cdp::redact_ws_url(endpoint))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{redact_cdp_endpoint, redact_cdp_endpoint_from_error};
+    use super::redact_cdp_endpoint_from_error;
+    use crate::cdp::redact_ws_url;
 
     #[test]
     fn redact_cdp_endpoint_keeps_only_scheme_host_and_port() {
         assert_eq!(
-            redact_cdp_endpoint(
+            redact_ws_url(
                 "wss://user:password@browser.example.test:443/connect/secret?token=value#fragment"
             ),
             "wss://browser.example.test"
         );
         assert_eq!(
-            redact_cdp_endpoint("ws://[::1]:9222/devtools/browser/secret?token=value"),
+            redact_ws_url("ws://[::1]:9222/devtools/browser/secret?token=value"),
             "ws://[::1]:9222"
         );
     }

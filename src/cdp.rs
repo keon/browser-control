@@ -42,7 +42,7 @@ impl Cdp {
         let (ws, _) = tokio::time::timeout(cdp_timeout(), connect_async(ws_url))
             .await
             .context("cdp connect timeout")?
-            .with_context(|| format!("connect {ws_url}"))?;
+            .with_context(|| format!("connect {}", redact_ws_url(ws_url)))?;
         Ok(Self {
             ws,
             id: 0,
@@ -413,6 +413,24 @@ pub async fn ws_url() -> Result<String> {
     ))
 }
 
+pub fn redact_ws_url(raw: &str) -> String {
+    let Ok(parsed) = reqwest::Url::parse(raw) else {
+        return "<unparseable CDP endpoint>".to_string();
+    };
+    let Some(raw_host) = parsed.host_str() else {
+        return "<invalid CDP endpoint>".to_string();
+    };
+    let host = if raw_host.contains(':') {
+        format!("[{}]", raw_host.trim_matches(['[', ']']))
+    } else {
+        raw_host.to_string()
+    };
+    match parsed.port() {
+        Some(port) => format!("{}://{host}:{port}", parsed.scheme()),
+        None => format!("{}://{host}", parsed.scheme()),
+    }
+}
+
 pub async fn page_ws_url(target: Option<String>) -> Result<String> {
     let mut bases = vec![];
     for k in ["BROWSER_CONTROL_CDP_URL", "BU_CDP_URL"] {
@@ -553,15 +571,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn connect_to_uses_the_exact_resolved_endpoint() {
+    async fn connect_to_redacts_the_resolved_endpoint() {
         let endpoint = "ws://127.0.0.1:1/connect/secret?token=value";
         let error = match Cdp::connect_to(endpoint).await {
             Ok(_) => panic!("unexpected connection to an unused port"),
             Err(error) => error.to_string(),
         };
-        assert!(
-            error.contains(endpoint),
-            "error lost the supplied endpoint: {error}"
-        );
+        assert!(error.contains("connect ws://127.0.0.1:1"), "{error}");
+        assert!(!error.contains("secret"), "{error}");
+        assert!(!error.contains("token="), "{error}");
     }
 }
